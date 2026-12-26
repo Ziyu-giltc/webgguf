@@ -1,3 +1,4 @@
+import { MarkdownContent } from '@/components/markdown-content'
 import { cn } from '@/lib/utils'
 import { formatSpeed } from '@/lib/format'
 import type { ChatMessage as ChatMessageData } from '@/lib/chat'
@@ -32,21 +33,32 @@ export function ChatMessage({ message }: { message: ChatMessageData }) {
       </div>
       <div
         className={cn(
-          'mt-1.5 rounded-lg rounded-tl-sm border px-3.5 py-2.5 text-sm leading-relaxed break-words whitespace-pre-wrap',
+          'mt-1.5 rounded-lg rounded-tl-sm border px-3.5 py-2.5 text-sm leading-relaxed break-words',
           message.error
-            ? 'border-destructive/40 bg-destructive/5 text-destructive'
+            ? 'border-destructive/40 bg-destructive/5 whitespace-pre-wrap text-destructive'
             : 'border-border bg-background text-foreground'
         )}
       >
-        {message.content}
-        {message.pending && !message.content && (
-          <span className="text-muted-foreground">正在生成…</span>
-        )}
-        {message.pending && (
-          <span
-            aria-hidden="true"
-            className="animate-gguf-blink ml-0.5 inline-block h-4 w-0.5 translate-y-0.5 bg-primary"
-          />
+        {message.error ? (
+          message.content
+        ) : (
+          <>
+            {message.content && (
+              <MarkdownContent
+                content={message.content}
+                streaming={message.pending}
+              />
+            )}
+            {message.pending && !message.content && (
+              <span className="text-muted-foreground">正在生成…</span>
+            )}
+            {message.pending && !message.content && (
+              <span
+                aria-hidden="true"
+                className="animate-gguf-blink ml-0.5 inline-block h-4 w-0.5 translate-y-0.5 bg-primary"
+              />
+            )}
+          </>
         )}
       </div>
     </div>
