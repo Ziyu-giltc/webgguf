@@ -14,9 +14,9 @@ const geistMono = Geist_Mono({
 })
 
 export const metadata: Metadata = {
-  title: 'webgguf — 在浏览器里运行本地 GGUF 模型',
+  title: 'webgguf — 在浏览器里运行的本地 GGUF 聊天',
   description:
-    'webgguf 用浏览器里的 llama.cpp（WebAssembly）载入 GGUF 模型，模型保存在本机，推理也在本机完成。',
+    'webgguf 用浏览器里的 llama.cpp（WebAssembly）载入 GGUF 模型，聊天记录和模型都保存在本机，推理也在本机完成，对话可以导出为 Markdown 或 JSON。',
   generator: 'v0.app',
   icons: {
     icon: [

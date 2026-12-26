@@ -1,4 +1,11 @@
 import { parseModelName } from '@/lib/format'
+import {
+  MODEL_FILE_STORE,
+  MODEL_STORE,
+  SETTINGS_STORE,
+  openDb,
+  toPromise,
+} from '@/lib/db'
 
 export type StoredModel = {
   id: string
@@ -10,50 +17,9 @@ export type StoredModel = {
   params: string | null
 }
 
-const DB_NAME = 'webgguf'
-const DB_VERSION = 2
-const META_STORE = 'models'
-const BLOB_STORE = 'files'
-const SETTINGS_STORE = 'settings'
+export type ModelStatus = 'idle' | 'loading' | 'ready' | 'error'
+
 const GGUF_MAGIC = [0x47, 0x47, 0x55, 0x46]
-
-let dbPromise: Promise<IDBDatabase> | null = null
-
-function openDb(): Promise<IDBDatabase> {
-  if (!dbPromise) {
-    dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, DB_VERSION)
-      request.onupgradeneeded = () => {
-        const db = request.result
-        if (!db.objectStoreNames.contains(META_STORE)) {
-          db.createObjectStore(META_STORE, { keyPath: 'id' })
-        }
-        if (!db.objectStoreNames.contains(BLOB_STORE)) {
-          db.createObjectStore(BLOB_STORE, { keyPath: 'id' })
-        }
-        if (!db.objectStoreNames.contains(SETTINGS_STORE)) {
-          db.createObjectStore(SETTINGS_STORE, { keyPath: 'key' })
-        }
-      }
-      request.onsuccess = () => resolve(request.result)
-      request.onerror = () =>
-        reject(request.error ?? new Error('无法打开浏览器存储'))
-      request.onblocked = () => reject(new Error('浏览器存储被其他标签页占用'))
-    }).catch((error) => {
-      dbPromise = null
-      throw error
-    })
-  }
-  return dbPromise
-}
-
-function toPromise<T>(request: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () =>
-      reject(request.error ?? new Error('浏览器存储读写失败'))
-  })
-}
 
 export async function checkGgufFile(file: File): Promise<string | null> {
   if (!/\.gguf$/i.test(file.name)) return `${file.name} 不是 .gguf 文件`
@@ -68,7 +34,7 @@ export async function checkGgufFile(file: File): Promise<string | null> {
 export async function listModels(): Promise<StoredModel[]> {
   const db = await openDb()
   const rows = await toPromise<StoredModel[]>(
-    db.transaction(META_STORE).objectStore(META_STORE).getAll()
+    db.transaction(MODEL_STORE).objectStore(MODEL_STORE).getAll()
   )
   return rows.sort((a, b) => b.addedAt - a.addedAt)
 }
@@ -87,9 +53,9 @@ export async function saveModel(file: File): Promise<StoredModel> {
 
   const db = await openDb()
   await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction([META_STORE, BLOB_STORE], 'readwrite')
-    tx.objectStore(META_STORE).put(model)
-    tx.objectStore(BLOB_STORE).put({ id: model.id, blob: file })
+    const tx = db.transaction([MODEL_STORE, MODEL_FILE_STORE], 'readwrite')
+    tx.objectStore(MODEL_STORE).put(model)
+    tx.objectStore(MODEL_FILE_STORE).put({ id: model.id, blob: file })
     tx.oncomplete = () => resolve()
     tx.onerror = () =>
       reject(tx.error ?? new Error('保存模型失败，浏览器存储空间可能不足'))
@@ -102,7 +68,7 @@ export async function saveModel(file: File): Promise<StoredModel> {
 export async function readModelBlob(id: string): Promise<Blob> {
   const db = await openDb()
   const row = await toPromise<{ id: string; blob: Blob } | undefined>(
-    db.transaction(BLOB_STORE).objectStore(BLOB_STORE).get(id)
+    db.transaction(MODEL_FILE_STORE).objectStore(MODEL_FILE_STORE).get(id)
   )
   if (!row?.blob) {
     throw new Error('找不到模型文件，它可能已被浏览器清理，请重新导入')
@@ -113,9 +79,9 @@ export async function readModelBlob(id: string): Promise<Blob> {
 export async function deleteModel(id: string): Promise<void> {
   const db = await openDb()
   await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction([META_STORE, BLOB_STORE], 'readwrite')
-    tx.objectStore(META_STORE).delete(id)
-    tx.objectStore(BLOB_STORE).delete(id)
+    const tx = db.transaction([MODEL_STORE, MODEL_FILE_STORE], 'readwrite')
+    tx.objectStore(MODEL_STORE).delete(id)
+    tx.objectStore(MODEL_FILE_STORE).delete(id)
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error ?? new Error('删除模型失败'))
     tx.onabort = () => reject(tx.error ?? new Error('删除模型失败'))
