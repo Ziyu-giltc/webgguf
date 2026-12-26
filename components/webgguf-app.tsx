@@ -25,6 +25,17 @@ import {
 
 type EngineStatus = 'idle' | 'loading' | 'ready' | 'error'
 
+function toTurns(messages: ChatMessage[]): ChatTurn[] {
+  return messages
+    .filter(
+      (message) =>
+        !message.error &&
+        !message.pending &&
+        message.content.trim() !== ''
+    )
+    .map((message) => ({ role: message.role, content: message.content }))
+}
+
 export function WebggufApp() {
   const [models, setModels] = useState<StoredModel[]>([])
   const [lastModelId, setLastModelIdState] = useState<string | null>(null)
@@ -207,33 +218,12 @@ export function WebggufApp() {
     [activeId, handleUnload, lastModelId, refreshQuota]
   )
 
-  const handleSend = async (text: string) => {
-    const content = text.trim()
-    if (!content || generating || status !== 'ready') return
-
-    const userMessage: ChatMessage = {
-      id: crypto.randomUUID(),
-      role: 'user',
-      content,
-    }
-    const replyId = crypto.randomUUID()
-    setMessages((prev) => [
-      ...prev,
-      userMessage,
-      { id: replyId, role: 'assistant', content: '', pending: true },
-    ])
+  const runGeneration = async (replyId: string, history: ChatTurn[]) => {
     setGenerating(true)
     setNotice(null)
 
     const controller = new AbortController()
     abortRef.current = controller
-
-    const history: ChatTurn[] = [
-      ...messages
-        .filter((message) => !message.error && !message.pending && message.content)
-        .map((message) => ({ role: message.role, content: message.content })),
-      { role: 'user', content },
-    ]
 
     let reply = ''
     let lastFlush = 0
@@ -302,6 +292,73 @@ export function WebggufApp() {
     }
   }
 
+  const handleSend = (text: string) => {
+    const content = text.trim()
+    if (!content || generating || status !== 'ready') return
+
+    const userMessage: ChatMessage = {
+      id: crypto.randomUUID(),
+      role: 'user',
+      content,
+    }
+    const replyId = crypto.randomUUID()
+    const history: ChatTurn[] = [
+      ...toTurns(messages),
+      { role: 'user', content },
+    ]
+    setMessages((prev) => [
+      ...prev,
+      userMessage,
+      { id: replyId, role: 'assistant', content: '', pending: true },
+    ])
+    void runGeneration(replyId, history)
+  }
+
+  const handleEdit = (id: string, text: string) => {
+    const content = text.trim()
+    const index = messages.findIndex((message) => message.id === id)
+    const target = messages[index]
+    if (!content || generating || status !== 'ready') return
+    if (index < 0 || target?.role !== 'user') return
+
+    const history: ChatTurn[] = [
+      ...toTurns(messages.slice(0, index)),
+      { role: 'user', content },
+    ]
+    const replyId = crypto.randomUUID()
+    setMessages([
+      ...messages.slice(0, index),
+      { ...target, content, pending: false, error: false },
+      { id: replyId, role: 'assistant', content: '', pending: true },
+    ])
+    void runGeneration(replyId, history)
+  }
+
+  const handleRegenerate = (id: string) => {
+    const index = messages.findIndex((message) => message.id === id)
+    const target = messages[index]
+    if (index < 0 || !target) return
+    if (generating || status !== 'ready') return
+    if (target.pending) return
+
+    const before =
+      target.role === 'user' ? messages.slice(0, index + 1) : messages.slice(0, index)
+    const history = toTurns(before)
+    if (!history.some((turn) => turn.role === 'user')) return
+
+    const replyId = crypto.randomUUID()
+    setMessages([
+      ...before,
+      { id: replyId, role: 'assistant', content: '', pending: true },
+    ])
+    void runGeneration(replyId, history)
+  }
+
+  const handleDeleteMessage = (id: string) => {
+    if (generating) return
+    setMessages((prev) => prev.filter((message) => message.id !== id))
+  }
+
   const handleStop = () => {
     abortRef.current?.abort()
   }
@@ -366,6 +423,9 @@ export function WebggufApp() {
             onSend={handleSend}
             onStop={handleStop}
             onClear={() => setMessages([])}
+            onEdit={handleEdit}
+            onRegenerate={handleRegenerate}
+            onDeleteMessage={handleDeleteMessage}
           />
         ) : (
           <EmptyState

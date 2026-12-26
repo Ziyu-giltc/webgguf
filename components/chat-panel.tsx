@@ -22,6 +22,9 @@ type Props = {
   onSend: (text: string) => void
   onStop: () => void
   onClear: () => void
+  onEdit: (id: string, content: string) => void
+  onRegenerate: (id: string) => void
+  onDeleteMessage: (id: string) => void
 }
 
 export function ChatPanel({
@@ -36,6 +39,9 @@ export function ChatPanel({
   onSend,
   onStop,
   onClear,
+  onEdit,
+  onRegenerate,
+  onDeleteMessage,
 }: Props) {
   const [draft, setDraft] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -128,8 +134,19 @@ export function ChatPanel({
           </div>
         ) : (
           <div className="space-y-4">
-            {messages.map((message) => (
-              <ChatMessage key={message.id} message={message} />
+            {messages.map((message, index) => (
+              <ChatMessage
+                key={message.id}
+                message={message}
+                busy={generating}
+                orphan={
+                  message.role === 'user' &&
+                  messages[index + 1]?.role !== 'assistant'
+                }
+                onEdit={onEdit}
+                onRegenerate={onRegenerate}
+                onDelete={onDeleteMessage}
+              />
             ))}
           </div>
         )}

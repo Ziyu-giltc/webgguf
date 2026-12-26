@@ -11,6 +11,7 @@ import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
 import { Check, Copy } from 'lucide-react'
+import { copyText } from '@/lib/clipboard'
 import { cn } from '@/lib/utils'
 
 const REMARK_PLUGINS = [remarkGfm, remarkBreaks]
@@ -42,12 +43,9 @@ function CodeBlock({ code, lang }: { code: string; lang: string }) {
   const [copied, setCopied] = useState(false)
 
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(code)
+    if (await copyText(code)) {
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1600)
-    } catch {
-      // Clipboard permission can be denied; the code stays selectable.
     }
   }
 
