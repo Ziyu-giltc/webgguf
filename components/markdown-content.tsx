@@ -5,16 +5,32 @@ import {
   isValidElement,
   memo,
   useState,
+  type ComponentProps,
   type ReactNode,
 } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
+import rehypeKatex from 'rehype-katex'
 import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
 import { Check, Copy } from 'lucide-react'
 import { copyText } from '@/lib/clipboard'
+import { escapeCurrencyDollars } from '@/lib/markdown-math'
 import { cn } from '@/lib/utils'
 
-const REMARK_PLUGINS = [remarkGfm, remarkBreaks]
+const REMARK_PLUGINS = [remarkGfm, remarkBreaks, remarkMath]
+const REHYPE_PLUGINS: ComponentProps<typeof ReactMarkdown>['rehypePlugins'] = [
+  // Malformed or half-streamed formulas should stay visible as errors instead
+  // of throwing and blanking the whole reply.
+  [
+    rehypeKatex,
+    {
+      throwOnError: false,
+      strict: 'ignore',
+      errorColor: 'var(--destructive)',
+    },
+  ],
+]
 
 function textOf(node: ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node)
@@ -248,8 +264,12 @@ export const MarkdownContent = memo(function MarkdownContent({
 }) {
   return (
     <div className={streaming ? 'markdown-body markdown-stream' : 'markdown-body'}>
-      <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={components}>
-        {content}
+      <ReactMarkdown
+        remarkPlugins={REMARK_PLUGINS}
+        rehypePlugins={REHYPE_PLUGINS}
+        components={components}
+      >
+        {escapeCurrencyDollars(content)}
       </ReactMarkdown>
     </div>
   )
