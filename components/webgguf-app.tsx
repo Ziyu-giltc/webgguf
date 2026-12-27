@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import { ChatPanel } from '@/components/chat-panel'
 import { ChatSidebar } from '@/components/chat-sidebar'
 import { ModelManager } from '@/components/model-manager'
+import { SettingsDialog } from '@/components/settings-dialog'
 import {
   makeConversationTitle,
   toTurns,
@@ -35,6 +36,10 @@ import {
   type ModelStatus,
   type StoredModel,
 } from '@/lib/model-store'
+import {
+  getRenderUserMarkdown,
+  setRenderUserMarkdown,
+} from '@/lib/settings-store'
 
 const SAVE_DEBOUNCE_MS = 300
 
@@ -60,6 +65,8 @@ export function WebggufApp() {
   const [generating, setGenerating] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [modelManagerOpen, setModelManagerOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [renderUserMarkdown, setRenderUserMarkdownState] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
 
   const abortRef = useRef<AbortController | null>(null)
@@ -75,10 +82,15 @@ export function WebggufApp() {
 
   useEffect(() => {
     let cancelled = false
-    Promise.all([listModels(), listConversations()])
-      .then(async ([modelRows, conversationRows]) => {
+    Promise.all([
+      listModels(),
+      listConversations(),
+      getRenderUserMarkdown().catch(() => false),
+    ])
+      .then(async ([modelRows, conversationRows, renderMarkdown]) => {
         if (cancelled) return
         setModels(modelRows)
+        setRenderUserMarkdownState(renderMarkdown)
         setLibraryReady(true)
         for (const conversation of conversationRows) {
           savedRef.current.set(conversation.id, conversation)
@@ -582,6 +594,13 @@ export function WebggufApp() {
     }
   }
 
+  const handleRenderUserMarkdownChange = (value: boolean) => {
+    setRenderUserMarkdownState(value)
+    void setRenderUserMarkdown(value).catch((error) =>
+      setNotice(describeError(error))
+    )
+  }
+
   const openFilePicker = () => fileInputRef.current?.click()
 
   return (
@@ -643,6 +662,8 @@ export function WebggufApp() {
           stage={stage}
           info={engineInfo}
           generating={generating}
+          renderUserMarkdown={renderUserMarkdown}
+          onOpenSettings={() => setSettingsOpen(true)}
           temperature={temperature}
           maxTokens={maxTokens}
           onTemperatureChange={setTemperature}
@@ -675,6 +696,13 @@ export function WebggufApp() {
         onLoad={loadModel}
         onUnload={handleUnload}
         onDelete={handleDeleteModel}
+      />
+
+      <SettingsDialog
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        renderUserMarkdown={renderUserMarkdown}
+        onRenderUserMarkdownChange={handleRenderUserMarkdownChange}
       />
 
       <input

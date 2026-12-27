@@ -157,6 +157,68 @@
   list-style: none;
 }
 
+/* Markdown rendered inside the primary-colored user bubble */
+.markdown-body.markdown-on-primary {
+  color: var(--primary-foreground);
+}
+
+.markdown-body.markdown-on-primary :is(h1, h2, h3, h4, h5, h6, strong) {
+  color: inherit;
+}
+
+.markdown-body.markdown-on-primary a {
+  color: var(--primary-foreground);
+  text-decoration-color: color-mix(
+    in oklab,
+    var(--primary-foreground) 55%,
+    transparent
+  );
+}
+
+.markdown-body.markdown-on-primary a:hover {
+  text-decoration-color: var(--primary-foreground);
+}
+
+.markdown-body.markdown-on-primary del {
+  color: color-mix(in oklab, var(--primary-foreground) 75%, transparent);
+}
+
+.markdown-body.markdown-on-primary blockquote {
+  border-color: color-mix(in oklab, var(--primary-foreground) 45%, transparent);
+  color: color-mix(in oklab, var(--primary-foreground) 85%, transparent);
+}
+
+.markdown-body.markdown-on-primary :not(pre) > code {
+  background: color-mix(in oklab, var(--primary-foreground) 20%, transparent);
+  color: inherit;
+}
+
+.markdown-body.markdown-on-primary hr,
+.markdown-body.markdown-on-primary img,
+.markdown-body.markdown-on-primary div:has(> table) {
+  border-color: color-mix(in oklab, var(--primary-foreground) 30%, transparent);
+}
+
+.markdown-body.markdown-on-primary :is(ul, ol, li)::marker {
+  color: color-mix(in oklab, var(--primary-foreground) 75%, transparent);
+}
+
+.markdown-body.markdown-on-primary thead {
+  background: color-mix(in oklab, var(--primary-foreground) 10%, transparent);
+}
+
+.markdown-body.markdown-on-primary :is(th, td) {
+  color: inherit;
+}
+
+.markdown-body.markdown-on-primary :is(th, tr) {
+  border-color: color-mix(in oklab, var(--primary-foreground) 28%, transparent);
+}
+
+.markdown-body.markdown-on-primary input[type='checkbox'] {
+  accent-color: var(--primary-foreground);
+}
+
 /* LaTeX formulas rendered by KaTeX */
 .markdown-body .katex {
   overflow-wrap: normal;

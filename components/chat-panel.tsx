@@ -1,7 +1,14 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { Download, PanelLeft, SendHorizontal, Square, Upload } from 'lucide-react'
+import {
+  Download,
+  PanelLeft,
+  SendHorizontal,
+  Settings,
+  Square,
+  Upload,
+} from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ChatMessage } from '@/components/chat-message'
 import { EngineLoader } from '@/components/engine-loader'
@@ -25,6 +32,8 @@ type Props = {
   stage: string
   info: EngineInfo | null
   generating: boolean
+  renderUserMarkdown: boolean
+  onOpenSettings: () => void
   temperature: number
   maxTokens: number
   onTemperatureChange: (value: number) => void
@@ -49,6 +58,8 @@ export function ChatPanel({
   stage,
   info,
   generating,
+  renderUserMarkdown,
+  onOpenSettings,
   temperature,
   maxTokens,
   onTemperatureChange,
@@ -143,16 +154,27 @@ export function ChatPanel({
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onExport}
-          disabled={!conversation || conversation.messages.length === 0}
-          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-40 disabled:hover:border-border disabled:hover:text-foreground"
-        >
-          <Download className="size-3.5" aria-hidden="true" />
-          <span className="hidden sm:inline">导出 Markdown</span>
-          <span className="sm:hidden">导出</span>
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label="设置"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:border-primary/50 hover:text-primary"
+          >
+            <Settings className="size-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">设置</span>
+          </button>
+          <button
+            type="button"
+            onClick={onExport}
+            disabled={!conversation || conversation.messages.length === 0}
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-40 disabled:hover:border-border disabled:hover:text-foreground"
+          >
+            <Download className="size-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">导出 Markdown</span>
+            <span className="sm:hidden">导出</span>
+          </button>
+        </div>
       </header>
 
       {loadingModel ? (
@@ -181,6 +203,7 @@ export function ChatPanel({
                       message.role === 'user' &&
                       messages[index + 1]?.role !== 'assistant'
                     }
+                    renderUserMarkdown={renderUserMarkdown}
                     onEdit={onEdit}
                     onRegenerate={onRegenerate}
                     onDelete={onDeleteMessage}

@@ -19,6 +19,7 @@ type Props = {
   message: ChatMessageData
   busy: boolean
   orphan?: boolean
+  renderUserMarkdown?: boolean
   onEdit: (id: string, content: string) => void
   onRegenerate: (id: string) => void
   onDelete: (id: string) => void
@@ -34,6 +35,7 @@ export function ChatMessage({
   message,
   busy,
   orphan = false,
+  renderUserMarkdown = false,
   onEdit,
   onRegenerate,
   onDelete,
@@ -160,8 +162,20 @@ export function ChatMessage({
           </div>
         ) : (
           <>
-            <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg rounded-br-sm bg-primary px-3.5 py-2.5 text-sm leading-relaxed text-primary-foreground">
-              {message.content}
+            <div
+              className={cn(
+                'max-w-[85%] break-words rounded-lg rounded-br-sm bg-primary px-3.5 py-2.5 text-sm leading-relaxed text-primary-foreground',
+                renderUserMarkdown ? 'w-full' : 'whitespace-pre-wrap'
+              )}
+            >
+              {renderUserMarkdown ? (
+                <MarkdownContent
+                  content={message.content}
+                  variant="on-primary"
+                />
+              ) : (
+                message.content
+              )}
             </div>
             <div className={cn(ACTION_ROW, '-mr-1')}>
               {copyButton}

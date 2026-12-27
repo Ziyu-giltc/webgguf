@@ -258,12 +258,20 @@ const components: Components = {
 export const MarkdownContent = memo(function MarkdownContent({
   content,
   streaming = false,
+  variant = 'default',
 }: {
   content: string
   streaming?: boolean
+  variant?: 'default' | 'on-primary'
 }) {
   return (
-    <div className={streaming ? 'markdown-body markdown-stream' : 'markdown-body'}>
+    <div
+      className={cn(
+        'markdown-body',
+        streaming && 'markdown-stream',
+        variant === 'on-primary' && 'markdown-on-primary'
+      )}
+    >
       <ReactMarkdown
         remarkPlugins={REMARK_PLUGINS}
         rehypePlugins={REHYPE_PLUGINS}
