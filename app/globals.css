@@ -137,10 +137,140 @@
   animation: gguf-blink 1s steps(1, end) infinite;
 }
 
+/* Markdown replies */
+.markdown-body {
+  overflow-wrap: anywhere;
+}
+
+.markdown-body :not(pre) > code {
+  padding: 0.1rem 0.32rem;
+  border-radius: calc(var(--radius) * 0.45);
+  background: var(--secondary);
+  font-family: var(--font-geist-mono), ui-monospace, 'SFMono-Regular', Menlo,
+    monospace;
+  font-size: 0.85em;
+  color: var(--foreground);
+}
+
+.markdown-body ul.contains-task-list {
+  padding-left: 0.25rem;
+  list-style: none;
+}
+
+/* Markdown rendered inside the primary-colored user bubble */
+.markdown-body.markdown-on-primary {
+  color: var(--primary-foreground);
+}
+
+.markdown-body.markdown-on-primary :is(h1, h2, h3, h4, h5, h6, strong) {
+  color: inherit;
+}
+
+.markdown-body.markdown-on-primary a {
+  color: var(--primary-foreground);
+  text-decoration-color: color-mix(
+    in oklab,
+    var(--primary-foreground) 55%,
+    transparent
+  );
+}
+
+.markdown-body.markdown-on-primary a:hover {
+  text-decoration-color: var(--primary-foreground);
+}
+
+.markdown-body.markdown-on-primary del {
+  color: color-mix(in oklab, var(--primary-foreground) 75%, transparent);
+}
+
+.markdown-body.markdown-on-primary blockquote {
+  border-color: color-mix(in oklab, var(--primary-foreground) 45%, transparent);
+  color: color-mix(in oklab, var(--primary-foreground) 85%, transparent);
+}
+
+.markdown-body.markdown-on-primary :not(pre) > code {
+  background: color-mix(in oklab, var(--primary-foreground) 20%, transparent);
+  color: inherit;
+}
+
+.markdown-body.markdown-on-primary hr,
+.markdown-body.markdown-on-primary img,
+.markdown-body.markdown-on-primary div:has(> table) {
+  border-color: color-mix(in oklab, var(--primary-foreground) 30%, transparent);
+}
+
+.markdown-body.markdown-on-primary :is(ul, ol, li)::marker {
+  color: color-mix(in oklab, var(--primary-foreground) 75%, transparent);
+}
+
+.markdown-body.markdown-on-primary thead {
+  background: color-mix(in oklab, var(--primary-foreground) 10%, transparent);
+}
+
+.markdown-body.markdown-on-primary :is(th, td) {
+  color: inherit;
+}
+
+.markdown-body.markdown-on-primary :is(th, tr) {
+  border-color: color-mix(in oklab, var(--primary-foreground) 28%, transparent);
+}
+
+.markdown-body.markdown-on-primary input[type='checkbox'] {
+  accent-color: var(--primary-foreground);
+}
+
+/* LaTeX formulas rendered by KaTeX */
+.markdown-body .katex {
+  overflow-wrap: normal;
+}
+
+.markdown-body .katex-display {
+  margin: 0.75rem 0;
+  padding: 0.25rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.markdown-body > .katex-display:first-child {
+  margin-top: 0;
+}
+
+.markdown-body > .katex-display:last-child {
+  margin-bottom: 0;
+}
+
+.markdown-body .katex-error {
+  font-family: var(--font-geist-mono), ui-monospace, 'SFMono-Regular', Menlo,
+    monospace;
+  font-size: 0.85em;
+  white-space: pre-wrap;
+}
+
+/* Blinking caret that trails the last block while a reply streams in */
+.markdown-stream > :is(p, h1, h2, h3, h4, h5, h6, blockquote):last-child::after,
+.markdown-stream > .katex-display:last-child::after,
+.markdown-stream > :is(ul, ol):last-child > li:last-child::after,
+.markdown-stream:not(
+    :has(> :is(p, h1, h2, h3, h4, h5, h6, blockquote, ul, ol):last-child)
+  )::after {
+  content: '';
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  background: var(--primary);
+  animation: gguf-blink 1s steps(1, end) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-gguf-slide,
   .animate-gguf-blink {
     animation: none;
+  }
+  .markdown-stream::after,
+  .markdown-stream *::after {
+    animation: none !important;
   }
 }
 

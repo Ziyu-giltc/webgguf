@@ -15,6 +15,29 @@ export function formatSpeed(tokensPerSecond: number): string {
   return `${tokensPerSecond >= 100 ? tokensPerSecond.toFixed(0) : tokensPerSecond.toFixed(1)} tok/s`
 }
 
+export function formatDateTime(timestamp: number): string {
+  const date = new Date(timestamp)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+export function formatRelativeTime(timestamp: number): string {
+  const diff = Date.now() - timestamp
+  const minute = 60_000
+  const hour = 60 * minute
+  const day = 24 * hour
+  if (diff < minute) return '刚刚'
+  if (diff < hour) return `${Math.floor(diff / minute)} 分钟前`
+  if (diff < day) return `${Math.floor(diff / hour)} 小时前`
+  if (diff < 7 * day) return `${Math.floor(diff / day)} 天前`
+  const date = new Date(timestamp)
+  const now = new Date()
+  const monthDay = `${date.getMonth() + 1}月${date.getDate()}日`
+  return date.getFullYear() === now.getFullYear()
+    ? monthDay
+    : `${date.getFullYear()}年${monthDay}`
+}
+
 const QUANT_PATTERN =
   /(IQ[1-4]_(?:XXS|XS|S|M|L)|Q[2-8]_K_[SML]|Q[2-8]_K|TQ[12]_0|Q[2-8]_[01]|F16|F32|BF16|MXFP4)/i
 

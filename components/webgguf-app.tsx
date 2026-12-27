@@ -2,50 +2,79 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import { ChatPanel } from '@/components/chat-panel'
-import { EmptyState } from '@/components/empty-state'
-import { EngineLoader } from '@/components/engine-loader'
-import { ModelLibrary } from '@/components/model-library'
-import { SiteHeader } from '@/components/site-header'
-import type { ChatMessage } from '@/lib/chat'
+import { ChatSidebar } from '@/components/chat-sidebar'
+import { ModelManager } from '@/components/model-manager'
+import { SettingsDialog } from '@/components/settings-dialog'
+import {
+  makeConversationTitle,
+  toTurns,
+  type ChatMessage,
+  type Conversation,
+} from '@/lib/chat'
+import {
+  deleteConversation as deleteConversationRecord,
+  listConversations,
+  saveConversation,
+} from '@/lib/chat-store'
 import { engine, type ChatTurn, type EngineInfo } from '@/lib/engine'
 import { describeError } from '@/lib/errors'
 import {
+  exportAllConversationsAsJson,
+  exportConversationAsMarkdown,
+} from '@/lib/export'
+import {
   checkGgufFile,
   deleteModel,
-  getLastModelId,
   getStorageQuota,
   listModels,
   readModelBlob,
   requestPersistentStorage,
   saveModel,
   setLastModelId,
+  type ModelStatus,
   type StoredModel,
 } from '@/lib/model-store'
+import {
+  getRenderUserMarkdown,
+  setRenderUserMarkdown,
+} from '@/lib/settings-store'
 
-type EngineStatus = 'idle' | 'loading' | 'ready' | 'error'
+const SAVE_DEBOUNCE_MS = 300
 
 export function WebggufApp() {
   const [models, setModels] = useState<StoredModel[]>([])
-  const [lastModelId, setLastModelIdState] = useState<string | null>(null)
   const [libraryReady, setLibraryReady] = useState(false)
   const [activeId, setActiveId] = useState<string | null>(null)
-  const [status, setStatus] = useState<EngineStatus>('idle')
+  const [status, setStatus] = useState<ModelStatus>('idle')
   const [stage, setStage] = useState('')
   const [engineInfo, setEngineInfo] = useState<EngineInfo | null>(null)
   const [importing, setImporting] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [quota, setQuota] = useState<number | null>(null)
-  const [messages, setMessages] = useState<ChatMessage[]>([])
-  const [generating, setGenerating] = useState(false)
-  const [dragging, setDragging] = useState(false)
   const [nCtx, setNCtx] = useState(4096)
   const [temperature, setTemperature] = useState(0.7)
   const [maxTokens, setMaxTokens] = useState(512)
 
+  const [conversations, setConversations] = useState<Conversation[]>([])
+  const [conversationsReady, setConversationsReady] = useState(false)
+  const [activeConversationId, setActiveConversationId] = useState<
+    string | null
+  >(null)
+  const [generating, setGenerating] = useState(false)
+  const [dragging, setDragging] = useState(false)
+  const [modelManagerOpen, setModelManagerOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [renderUserMarkdown, setRenderUserMarkdownState] = useState(false)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+
   const abortRef = useRef<AbortController | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const dragDepthRef = useRef(0)
+  const savedRef = useRef(new Map<string, Conversation>())
+  const latestConversationsRef = useRef<Conversation[]>([])
+  const conversationsReadyRef = useRef(false)
 
   const refreshQuota = useCallback(async () => {
     setQuota(await getStorageQuota())
@@ -55,22 +84,28 @@ export function WebggufApp() {
     let cancelled = false
     Promise.all([
       listModels(),
-      getLastModelId().catch(() => null),
+      listConversations(),
+      getRenderUserMarkdown().catch(() => false),
     ])
-      .then(async ([rows, rememberedId]) => {
+      .then(async ([modelRows, conversationRows, renderMarkdown]) => {
         if (cancelled) return
-        setModels(rows)
-        setLastModelIdState(
-          rememberedId && rows.some((row) => row.id === rememberedId)
-            ? rememberedId
-            : null
-        )
+        setModels(modelRows)
+        setRenderUserMarkdownState(renderMarkdown)
         setLibraryReady(true)
+        for (const conversation of conversationRows) {
+          savedRef.current.set(conversation.id, conversation)
+        }
+        setConversations(conversationRows)
+        setActiveConversationId(conversationRows[0]?.id ?? null)
+        setConversationsReady(true)
+        conversationsReadyRef.current = true
         await refreshQuota()
       })
       .catch((error) => {
         if (cancelled) return
         setLibraryReady(true)
+        setConversationsReady(true)
+        conversationsReadyRef.current = true
         setNotice(describeError(error))
       })
     return () => {
@@ -78,11 +113,54 @@ export function WebggufApp() {
     }
   }, [refreshQuota])
 
+  useEffect(() => {
+    latestConversationsRef.current = conversations
+  }, [conversations])
+
+  // Debounced write-behind: any conversation whose object identity changed is
+  // persisted, so streaming updates collapse into one save after they settle.
+  useEffect(() => {
+    if (!conversationsReady) return
+    const dirty = conversations.filter(
+      (conversation) => savedRef.current.get(conversation.id) !== conversation
+    )
+    if (dirty.length === 0) return
+    const timer = window.setTimeout(() => {
+      for (const conversation of dirty) {
+        savedRef.current.set(conversation.id, conversation)
+        void saveConversation(conversation).catch((error) =>
+          setNotice(describeError(error))
+        )
+      }
+    }, SAVE_DEBOUNCE_MS)
+    return () => window.clearTimeout(timer)
+  }, [conversations, conversationsReady])
+
+  // Flush pending writes when the tab is hidden or closed mid-stream.
+  useEffect(() => {
+    const flush = () => {
+      if (!conversationsReadyRef.current) return
+      for (const conversation of latestConversationsRef.current) {
+        if (savedRef.current.get(conversation.id) === conversation) continue
+        savedRef.current.set(conversation.id, conversation)
+        void saveConversation(conversation).catch(() => {})
+      }
+    }
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') flush()
+    }
+    window.addEventListener('pagehide', flush)
+    document.addEventListener('visibilitychange', handleVisibility)
+    return () => {
+      window.removeEventListener('pagehide', flush)
+      document.removeEventListener('visibilitychange', handleVisibility)
+    }
+  }, [])
+
   const loadModel = useCallback(
     async (model: StoredModel) => {
       abortRef.current?.abort()
       setNotice(null)
-      setMessages([])
       setEngineInfo(null)
       setActiveId(model.id)
       setStatus('loading')
@@ -93,7 +171,6 @@ export function WebggufApp() {
         const info = await engine.load(blob, { nCtx, onStage: setStage })
         setEngineInfo(info)
         setStatus('ready')
-        setLastModelIdState(model.id)
         void setLastModelId(model.id).catch(() => {})
       } catch (error) {
         await engine.unload()
@@ -186,54 +263,70 @@ export function WebggufApp() {
     setStage('')
     setEngineInfo(null)
     setActiveId(null)
-    setMessages([])
   }, [])
 
-  const handleDelete = useCallback(
+  const handleDeleteModel = useCallback(
     async (model: StoredModel) => {
       if (activeId === model.id) await handleUnload()
       try {
         await deleteModel(model.id)
         setModels((current) => current.filter((item) => item.id !== model.id))
-        if (lastModelId === model.id) {
-          setLastModelIdState(null)
-          void setLastModelId(null).catch(() => {})
-        }
         await refreshQuota()
       } catch (error) {
         setNotice(describeError(error))
       }
     },
-    [activeId, handleUnload, lastModelId, refreshQuota]
+    [activeId, handleUnload, refreshQuota]
   )
 
-  const handleSend = async (text: string) => {
-    const content = text.trim()
-    if (!content || generating || status !== 'ready') return
+  const activeConversation =
+    conversations.find(
+      (conversation) => conversation.id === activeConversationId
+    ) ?? null
+  const activeModel = models.find((model) => model.id === activeId) ?? null
 
-    const userMessage: ChatMessage = {
-      id: crypto.randomUUID(),
-      role: 'user',
-      content,
-    }
-    const replyId = crypto.randomUUID()
-    setMessages((prev) => [
-      ...prev,
-      userMessage,
-      { id: replyId, role: 'assistant', content: '', pending: true },
-    ])
+  const patchMessage = (
+    id: string,
+    patch: Partial<ChatMessage>,
+    bump = false
+  ) => {
+    setConversations((prev) =>
+      prev.map((conversation) => {
+        if (!conversation.messages.some((message) => message.id === id)) {
+          return conversation
+        }
+        return {
+          ...conversation,
+          updatedAt: bump ? Date.now() : conversation.updatedAt,
+          messages: conversation.messages.map((message) =>
+            message.id === id ? { ...message, ...patch } : message
+          ),
+        }
+      })
+    )
+  }
+
+  const removeMessage = (id: string) => {
+    setConversations((prev) =>
+      prev.map((conversation) =>
+        conversation.messages.some((message) => message.id === id)
+          ? {
+              ...conversation,
+              messages: conversation.messages.filter(
+                (message) => message.id !== id
+              ),
+            }
+          : conversation
+      )
+    )
+  }
+
+  const runGeneration = async (replyId: string, history: ChatTurn[]) => {
     setGenerating(true)
     setNotice(null)
 
     const controller = new AbortController()
     abortRef.current = controller
-
-    const history: ChatTurn[] = [
-      ...messages
-        .filter((message) => !message.error && !message.pending && message.content)
-        .map((message) => ({ role: message.role, content: message.content })),
-      { role: 'user', content },
-    ]
 
     let reply = ''
     let lastFlush = 0
@@ -250,50 +343,33 @@ export function WebggufApp() {
             if (now - lastFlush < 60) return
             lastFlush = now
             const snapshot = reply
-            setMessages((prev) =>
-              prev.map((message) =>
-                message.id === replyId ? { ...message, content: snapshot } : message
-              )
-            )
+            patchMessage(replyId, { content: snapshot })
           },
         }
       )
-      setMessages((prev) =>
-        prev.map((message) =>
-          message.id === replyId
-            ? {
-                ...message,
-                content: reply,
-                pending: false,
-                tokens: stats.tokens,
-                tps: stats.tps,
-              }
-            : message
-        )
+      patchMessage(
+        replyId,
+        {
+          content: reply,
+          pending: false,
+          tokens: stats.tokens,
+          tps: stats.tps,
+        },
+        true
       )
     } catch (error) {
       if (controller.signal.aborted) {
-        setMessages((prev) =>
-          reply
-            ? prev.map((message) =>
-                message.id === replyId
-                  ? { ...message, content: reply, pending: false }
-                  : message
-              )
-            : prev.filter((message) => message.id !== replyId)
-        )
+        if (reply) patchMessage(replyId, { content: reply, pending: false }, true)
+        else removeMessage(replyId)
       } else {
-        setMessages((prev) =>
-          prev.map((message) =>
-            message.id === replyId
-              ? {
-                  ...message,
-                  pending: false,
-                  error: true,
-                  content: reply || describeError(error),
-                }
-              : message
-          )
+        patchMessage(
+          replyId,
+          {
+            pending: false,
+            error: true,
+            content: reply || describeError(error),
+          },
+          true
         )
       }
     } finally {
@@ -302,80 +378,332 @@ export function WebggufApp() {
     }
   }
 
+  const handleSend = (text: string) => {
+    const content = text.trim()
+    if (!content || generating || status !== 'ready') return
+
+    const now = Date.now()
+    const userMessage: ChatMessage = {
+      id: crypto.randomUUID(),
+      role: 'user',
+      content,
+    }
+    const replyId = crypto.randomUUID()
+    const pendingReply: ChatMessage = {
+      id: replyId,
+      role: 'assistant',
+      content: '',
+      pending: true,
+    }
+    const modelName = activeModel?.name
+
+    if (activeConversation) {
+      const history: ChatTurn[] = [
+        ...toTurns(activeConversation.messages),
+        { role: 'user', content },
+      ]
+      setConversations((prev) =>
+        prev.map((conversation) =>
+          conversation.id === activeConversation.id
+            ? {
+                ...conversation,
+                modelName: modelName ?? conversation.modelName,
+                updatedAt: now,
+                messages: [
+                  ...conversation.messages,
+                  userMessage,
+                  pendingReply,
+                ],
+              }
+            : conversation
+        )
+      )
+      void runGeneration(replyId, history)
+      return
+    }
+
+    const conversation: Conversation = {
+      id: crypto.randomUUID(),
+      title: makeConversationTitle(content),
+      createdAt: now,
+      updatedAt: now,
+      modelName,
+      messages: [userMessage, pendingReply],
+    }
+    setConversations((prev) => [conversation, ...prev])
+    setActiveConversationId(conversation.id)
+    void runGeneration(replyId, [{ role: 'user', content }])
+  }
+
+  const handleEdit = (id: string, text: string) => {
+    const content = text.trim()
+    if (!content || generating || status !== 'ready' || !activeConversation) {
+      return
+    }
+    const messages = activeConversation.messages
+    const index = messages.findIndex((message) => message.id === id)
+    const target = messages[index]
+    if (index < 0 || target?.role !== 'user') return
+
+    const history: ChatTurn[] = [
+      ...toTurns(messages.slice(0, index)),
+      { role: 'user', content },
+    ]
+    const replyId = crypto.randomUUID()
+    const now = Date.now()
+    const isFirstUserMessage = !messages
+      .slice(0, index)
+      .some((message) => message.role === 'user')
+
+    setConversations((prev) =>
+      prev.map((conversation) =>
+        conversation.id === activeConversation.id
+          ? {
+              ...conversation,
+              title: isFirstUserMessage
+                ? makeConversationTitle(content)
+                : conversation.title,
+              modelName: activeModel?.name ?? conversation.modelName,
+              updatedAt: now,
+              messages: [
+                ...messages.slice(0, index),
+                { ...target, content, pending: false, error: false },
+                { id: replyId, role: 'assistant', content: '', pending: true },
+              ],
+            }
+          : conversation
+      )
+    )
+    void runGeneration(replyId, history)
+  }
+
+  const handleRegenerate = (id: string) => {
+    if (generating || status !== 'ready' || !activeConversation) return
+    const messages = activeConversation.messages
+    const index = messages.findIndex((message) => message.id === id)
+    const target = messages[index]
+    if (index < 0 || !target || target.pending) return
+
+    const before =
+      target.role === 'user'
+        ? messages.slice(0, index + 1)
+        : messages.slice(0, index)
+    const history = toTurns(before)
+    if (!history.some((turn) => turn.role === 'user')) return
+
+    const replyId = crypto.randomUUID()
+    setConversations((prev) =>
+      prev.map((conversation) =>
+        conversation.id === activeConversation.id
+          ? {
+              ...conversation,
+              modelName: activeModel?.name ?? conversation.modelName,
+              updatedAt: Date.now(),
+              messages: [
+                ...before,
+                { id: replyId, role: 'assistant', content: '', pending: true },
+              ],
+            }
+          : conversation
+      )
+    )
+    void runGeneration(replyId, history)
+  }
+
+  const handleDeleteMessage = (id: string) => {
+    if (generating || !activeConversation) return
+    const remaining = activeConversation.messages.filter(
+      (message) => message.id !== id
+    )
+    if (remaining.length === 0) {
+      const conversationId = activeConversation.id
+      setConversations((prev) =>
+        prev.filter((conversation) => conversation.id !== conversationId)
+      )
+      setActiveConversationId((current) =>
+        current === conversationId ? null : current
+      )
+      savedRef.current.delete(conversationId)
+      void deleteConversationRecord(conversationId).catch((error) =>
+        setNotice(describeError(error))
+      )
+      return
+    }
+    patchMessageConversation(activeConversation.id, remaining)
+  }
+
+  const patchMessageConversation = (
+    conversationId: string,
+    messages: ChatMessage[]
+  ) => {
+    setConversations((prev) =>
+      prev.map((conversation) =>
+        conversation.id === conversationId
+          ? { ...conversation, updatedAt: Date.now(), messages }
+          : conversation
+      )
+    )
+  }
+
   const handleStop = () => {
     abortRef.current?.abort()
   }
 
+  const selectConversation = (id: string) => {
+    setSidebarOpen(false)
+    if (id === activeConversationId) return
+    abortRef.current?.abort()
+    setActiveConversationId(id)
+  }
+
+  const newConversation = () => {
+    setSidebarOpen(false)
+    abortRef.current?.abort()
+    setActiveConversationId(null)
+  }
+
+  const handleDeleteConversation = (id: string) => {
+    if (id === activeConversationId) {
+      abortRef.current?.abort()
+      setActiveConversationId(null)
+    }
+    setConversations((prev) =>
+      prev.filter((conversation) => conversation.id !== id)
+    )
+    savedRef.current.delete(id)
+    void deleteConversationRecord(id).catch((error) =>
+      setNotice(describeError(error))
+    )
+  }
+
+  const handleSelectModel = (model: StoredModel) => {
+    if (status === 'loading') return
+    if (model.id === activeId && status === 'ready') return
+    void loadModel(model)
+  }
+
+  const handleExportConversation = () => {
+    if (activeConversation && activeConversation.messages.length > 0) {
+      exportConversationAsMarkdown(activeConversation)
+    }
+  }
+
+  const handleExportAll = () => {
+    if (conversations.length > 0) {
+      exportAllConversationsAsJson(conversations)
+    }
+  }
+
+  const handleRenderUserMarkdownChange = (value: boolean) => {
+    setRenderUserMarkdownState(value)
+    void setRenderUserMarkdown(value).catch((error) =>
+      setNotice(describeError(error))
+    )
+  }
+
   const openFilePicker = () => fileInputRef.current?.click()
-  const activeModel = models.find((model) => model.id === activeId) ?? null
-  const resumeModel =
-    status === 'idle'
-      ? (models.find((model) => model.id === lastModelId) ?? null)
-      : null
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-background">
-      <SiteHeader />
-
-      {notice && (
+    <div className="flex h-dvh overflow-hidden bg-background">
+      {sidebarOpen && (
         <div
-          role="alert"
-          className="flex shrink-0 items-start justify-between gap-3 border-b border-destructive/25 bg-destructive/10 px-4 py-2.5 text-sm text-destructive sm:px-6"
-        >
-          <p className="min-w-0 break-words">{notice}</p>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            aria-label="关闭提示"
-            className="mt-0.5 shrink-0 rounded p-0.5 transition-colors hover:bg-destructive/10"
-          >
-            <X className="size-4" aria-hidden="true" />
-          </button>
-        </div>
+          role="presentation"
+          onClick={() => setSidebarOpen(false)}
+          className="fixed inset-0 z-30 bg-foreground/20 sm:hidden"
+        />
       )}
 
-      <main className="mx-auto flex min-h-0 w-full max-w-[1180px] flex-1 flex-col gap-5 px-4 py-4 sm:px-6 lg:flex-row lg:gap-8 lg:py-5">
-        <ModelLibrary
-          className="max-h-[45dvh] shrink-0 border-b border-border pb-4 lg:max-h-none lg:w-[296px] lg:border-b-0 lg:pb-0"
-          models={models}
-          libraryReady={libraryReady}
-          activeId={activeId}
-          status={status}
-          importing={importing}
-          quota={quota}
-          nCtx={nCtx}
-          onNCtxChange={setNCtx}
-          onPick={openFilePicker}
-          onLoad={loadModel}
-          onUnload={handleUnload}
-          onDelete={handleDelete}
-        />
-
-        {status === 'loading' ? (
-          <EngineLoader name={activeModel?.name} stage={stage} />
-        ) : status === 'ready' && engineInfo && activeModel ? (
-          <ChatPanel
-            model={activeModel}
-            info={engineInfo}
-            messages={messages}
-            generating={generating}
-            temperature={temperature}
-            maxTokens={maxTokens}
-            onTemperatureChange={setTemperature}
-            onMaxTokensChange={setMaxTokens}
-            onSend={handleSend}
-            onStop={handleStop}
-            onClear={() => setMessages([])}
-          />
-        ) : (
-          <EmptyState
-            onPick={openFilePicker}
-            importing={importing}
-            resumeModel={resumeModel}
-            onResume={() => resumeModel && void loadModel(resumeModel)}
-          />
+      <ChatSidebar
+        className={cn(
+          'fixed inset-y-0 left-0 z-40 w-[280px] max-w-[85vw] transition-transform duration-200 sm:static sm:z-auto sm:translate-x-0 sm:shadow-none',
+          sidebarOpen
+            ? 'translate-x-0 shadow-xl shadow-foreground/10'
+            : '-translate-x-full'
         )}
+        ready={conversationsReady}
+        conversations={conversations}
+        activeId={activeConversationId}
+        activeModel={activeModel}
+        modelStatus={status}
+        onClose={() => setSidebarOpen(false)}
+        onSelect={selectConversation}
+        onNew={newConversation}
+        onDelete={handleDeleteConversation}
+        onOpenModels={() => {
+          setSidebarOpen(false)
+          setModelManagerOpen(true)
+        }}
+        onExportAll={handleExportAll}
+      />
+
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        {notice && (
+          <div
+            role="alert"
+            className="flex shrink-0 items-start justify-between gap-3 border-b border-destructive/25 bg-destructive/10 px-4 py-2.5 text-sm text-destructive sm:px-6"
+          >
+            <p className="min-w-0 break-words">{notice}</p>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              aria-label="关闭提示"
+              className="mt-0.5 shrink-0 rounded p-0.5 transition-colors hover:bg-destructive/10"
+            >
+              <X className="size-4" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        <ChatPanel
+          conversation={activeConversation}
+          models={models}
+          activeModel={activeModel}
+          modelStatus={status}
+          stage={stage}
+          info={engineInfo}
+          generating={generating}
+          renderUserMarkdown={renderUserMarkdown}
+          onOpenSettings={() => setSettingsOpen(true)}
+          temperature={temperature}
+          maxTokens={maxTokens}
+          onTemperatureChange={setTemperature}
+          onMaxTokensChange={setMaxTokens}
+          onSend={handleSend}
+          onStop={handleStop}
+          onEdit={handleEdit}
+          onRegenerate={handleRegenerate}
+          onDeleteMessage={handleDeleteMessage}
+          onSelectModel={handleSelectModel}
+          onImportModel={openFilePicker}
+          onOpenModels={() => setModelManagerOpen(true)}
+          onExport={handleExportConversation}
+          onOpenSidebar={() => setSidebarOpen(true)}
+        />
       </main>
+
+      <ModelManager
+        open={modelManagerOpen}
+        onClose={() => setModelManagerOpen(false)}
+        models={models}
+        libraryReady={libraryReady}
+        activeId={activeId}
+        status={status}
+        importing={importing}
+        quota={quota}
+        nCtx={nCtx}
+        onNCtxChange={setNCtx}
+        onPick={openFilePicker}
+        onLoad={loadModel}
+        onUnload={handleUnload}
+        onDelete={handleDeleteModel}
+      />
+
+      <SettingsDialog
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        renderUserMarkdown={renderUserMarkdown}
+        onRenderUserMarkdownChange={handleRenderUserMarkdownChange}
+      />
 
       <input
         ref={fileInputRef}
