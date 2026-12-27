@@ -2,6 +2,12 @@
 
 在浏览器里本地运行 GGUF 大语言模型的聊天应用。模型文件、聊天记录和设置全部保存在当前浏览器（IndexedDB），推理通过 WebAssembly 在本机完成，对话内容不会上传到服务器。
 
+## 在线 Demo
+
+<https://webgguf.vercel.app>
+
+![webgguf 界面截图：左侧聊天记录，右侧对话区与底部模型选择和生成参数](docs/demo.jpeg)
+
 ## 功能
 
 - **纯本地推理**：基于 [`@wllama/wllama`](https://github.com/ngxson/wllama)（llama.cpp 的 WebAssembly 构建），在浏览器内载入 GGUF 权重并流式生成回复。
